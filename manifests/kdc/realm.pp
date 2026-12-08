@@ -56,6 +56,10 @@
 # @param ensure  Whether to write or remove this realm's configuration file.
 #   Valid values are 'present' and 'absent'. Setting anything besides 'absent'
 #   will default to 'present'.
+#
+#   * `absent` removes only the realm's configuration file. Its ACL file,
+#     admin keytab and principals are left in place, and no firewall rules or
+#     initialization are declared for it.
 # @param firewall Whether to add appropriate iptables rules for KDC
 #
 # @author Trevor Vaughan <tvaughan@onyxpoint.com>
@@ -139,6 +143,24 @@ define krb5::kdc::realm (
   $_name = krb5::munge_conf_filename($name)
 
   $_upcase_realm = upcase($name)
+  $_realm_file = "${config_dir}/${_name}__realm"
+
+  if $ensure == 'absent' {
+    # Only the realm's configuration is removed. Its ACL file, admin keytab
+    # and principals are left in place.
+    file { $_realm_file:
+      ensure => 'absent',
+    }
+
+    return()
+  }
+
+  # kadmin.local uses the default realm from krb5.conf. Without one, name
+  # this realm.
+  $_realm_option = getvar('krb5::config::default_realm') ? {
+    undef   => " -r ${_upcase_realm}",
+    default => '',
+  }
 
   file { $acl_file:
     ensure  => 'file',
@@ -150,11 +172,8 @@ define krb5::kdc::realm (
 
   include 'krb5::kdc::include_config_dir'
 
-  $_realm_file = "${config_dir}/${_name}__realm"
-  $_realm_file_ensure = $ensure ? { 'absent' => 'absent', default => 'file' }
-
   file { $_realm_file:
-    ensure  => $_realm_file_ensure,
+    ensure  => 'file',
     owner   => 'root',
     group   => 'root',
     mode    => '0600',
@@ -198,15 +217,15 @@ define krb5::kdc::realm (
     }
 
     exec { "add_admin_principal_${auto_principal}":
-      command  => "kadmin.local -q 'addprinc -randkey ${auto_principal}/admin@${_upcase_realm}'",
-      unless   => "kadmin.local -q 'get_principal ${auto_principal}/admin' 2>&1 | \
+      command  => "kadmin.local${_realm_option} -q 'addprinc -randkey ${auto_principal}/admin@${_upcase_realm}'",
+      unless   => "kadmin.local${_realm_option} -q 'get_principal ${auto_principal}/admin' 2>&1 | \
                   grep -q 'Principal: ${auto_principal}/admin'",
       path     => ['/sbin','/bin','/usr/sbin','/usr/bin'],
       provider => 'shell',
     }
 
     exec { "create_admin_principal_${auto_principal}_keytab":
-      command  => "kadmin.local -q 'ktadd -k ${admin_keytab} ${auto_principal}/admin@${_upcase_realm}'",
+      command  => "kadmin.local${_realm_option} -q 'ktadd -k ${admin_keytab} ${auto_principal}/admin@${_upcase_realm}'",
       unless   => "echo -e 'read_kt ${admin_keytab}\nlist' | ktutil | grep -q '${auto_principal}/admin@${_upcase_realm}'",
       path     => ['/sbin','/bin','/usr/sbin','/usr/bin'],
       provider => 'shell',

@@ -93,6 +93,7 @@ class krb5::kdc::config (
   $_config_dir = getvar('krb5::kdc::config_dir')
   $_firewall = getvar('krb5::kdc::firewall')
   $_base_config_dir = dirname($_config_dir)
+  $_include_config_dir = $_config_dir.regsubst('/+$', '')
   $_kdb5_credential_file = "${_base_config_dir}/.princ_db_creds"
 
   # The ports the KDC listens on, for the firewall rules. Without a setting,
@@ -121,6 +122,8 @@ class krb5::kdc::config (
 
 includedir ${_base_config_dir}/kdc.conf.d
 includedir ${_config_dir}\n",
+      # MIT Kerberos fails to load a profile that includes a missing directory
+      require => File["${_base_config_dir}/kdc.conf.d", $_include_config_dir],
     }
 
     file { "${_base_config_dir}/kdc.conf.d":
@@ -136,7 +139,10 @@ includedir ${_config_dir}\n",
     'kdcdefaults:kdc_tcp_ports' => $kdc_tcp_ports,
   }.filter |$setting, $value| { !($value =~ Undef or $value == []) }
 
-  if $replace_kdc_conf or $purge_config_dir or !empty($_ports) {
+  # Removing a setting needs no includedir; only writing one does.
+  $_writes_ports = !empty($_ports.filter |$setting, $value| { $value =~ Array })
+
+  if $replace_kdc_conf or $purge_config_dir or $_writes_ports {
     include 'krb5::kdc::include_config_dir'
   }
 
@@ -155,8 +161,15 @@ includedir ${_config_dir}\n",
       content => $_kdb5_password,
     }
 
+    # kdb5_util uses the default realm from krb5.conf. Without one, name the
+    # realm that auto_initialize serves.
+    $_realm_option = ($krb5::kdc::auto_initialize and getvar('krb5::config::default_realm') =~ Undef) ? {
+      true    => " -r ${upcase($krb5::kdc::auto_realm)}",
+      default => '',
+    }
+
     exec { 'initialize_principal_database':
-      command => "cat ${_kdb5_credential_file} | kdb5_util create -s -P -",
+      command => "cat ${_kdb5_credential_file} | kdb5_util create${_realm_option} -s -P -",
       creates => "${_base_config_dir}/principal",
       require => File[$_kdb5_credential_file],
       path    => ['/sbin','/bin','/usr/sbin','/usr/bin']

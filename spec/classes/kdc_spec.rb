@@ -82,6 +82,10 @@ describe 'krb5::kdc' do
 
         it { is_expected.to compile.with_all_deps }
         it { is_expected.to create_file('/var/kerberos/krb5kdc/kdc.conf.simp.d/kdcdefaults-kdc_ports__setting').with_ensure('absent') }
+
+        # Removing a setting doesn't need the includedir
+        it { is_expected.not_to contain_class('krb5::kdc::include_config_dir') }
+        it { is_expected.not_to contain_file_line('kdc.conf includedir') }
       end
 
       context 'with a client config_dir that krb5 labels krb5_conf_t' do
@@ -124,6 +128,38 @@ describe 'krb5::kdc' do
             .with_creates('/var/kerberos/krb5kdc/principal')
             .that_requires('File[/var/kerberos/krb5kdc/.princ_db_creds]')
         }
+
+        # Without auto_initialize there is no realm to name, so kdb5_util uses
+        # the default realm, as before 9.0.0.
+        it { is_expected.to create_exec('initialize_principal_database').with_command('cat /var/kerberos/krb5kdc/.princ_db_creds | kdb5_util create -s -P -') }
+      end
+
+      context 'with only auto_initialize set' do
+        let(:hieradata) { 'kdc_auto_initialize_only' }
+        let(:realm) { facts[:networking][:domain].upcase }
+
+        it { is_expected.to compile.with_all_deps }
+
+        it 'names the realm, since krb5.conf has no default_realm' do
+          is_expected.to create_exec('initialize_principal_database')
+            .with_command("cat /var/kerberos/krb5kdc/.princ_db_creds | kdb5_util create -r #{realm} -s -P -")
+          is_expected.to create_exec('add_admin_principal_puppet_auto').with_command(%r{\Akadmin.local -r #{realm} -q 'addprinc })
+          is_expected.to create_exec('add_admin_principal_puppet_auto').with_unless(%r{\Akadmin.local -r #{realm} -q 'get_principal })
+          is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_command(%r{\Akadmin.local -r #{realm} -q 'ktadd })
+        end
+      end
+
+      context 'with auto_initialize and krb5::config::default_realm set' do
+        let(:hieradata) { 'kdc_auto_initialize_default_realm' }
+
+        it { is_expected.to compile.with_all_deps }
+
+        it 'uses the default realm, as before 9.0.0' do
+          is_expected.to create_exec('initialize_principal_database')
+            .with_command('cat /var/kerberos/krb5kdc/.princ_db_creds | kdb5_util create -s -P -')
+          is_expected.to create_exec('add_admin_principal_puppet_auto').with_command(%r{\Akadmin.local -q 'addprinc })
+          is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_command(%r{\Akadmin.local -q 'ktadd })
+        end
       end
 
       context 'with replace_kdc_conf and purge_config_dir' do
@@ -138,6 +174,11 @@ describe 'krb5::kdc' do
 
         it { is_expected.to create_file('/var/kerberos/krb5kdc/kdc.conf.d').with_ensure('directory') }
         it { is_expected.to create_file('/var/kerberos/krb5kdc/kdc.conf.simp.d').with_purge(true).with_recurse(true) }
+
+        it {
+          is_expected.to create_file('/var/kerberos/krb5kdc/kdc.conf')
+            .that_requires(['File[/var/kerberos/krb5kdc/kdc.conf.d]', 'File[/var/kerberos/krb5kdc/kdc.conf.simp.d]'])
+        }
         it { is_expected.not_to contain_file_line('kdc.conf includedir') }
       end
 

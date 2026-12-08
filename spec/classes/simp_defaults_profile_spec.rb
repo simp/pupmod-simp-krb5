@@ -98,7 +98,7 @@ describe 'krb5' do
           expect(catalogue.resources.map(&:title).grep(%r{enctypes})).to be_empty
         end
 
-        it { is_expected.not_to contain_file('/etc/krb5.conf.d/zz_simp_includedir') }
+        it { is_expected.to create_file('/etc/krb5.conf.d/zz_simp_includedir').with_ensure('absent') }
         it { is_expected.not_to contain_class('krb5::kdc') }
       end
 

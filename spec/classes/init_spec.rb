@@ -148,6 +148,9 @@ describe 'krb5' do
           is_expected.to create_file('/etc/krb5.conf.d/zz_simp_includedir').with_content("includedir /etc/krb5.conf.simp.d\n")
         end
 
+        # MIT Kerberos fails to load a profile that includes a missing directory
+        it { is_expected.to create_file('/etc/krb5.conf.d/zz_simp_includedir').that_requires('File[/etc/krb5.conf.simp.d]') }
+
         it { is_expected.to create_file('/etc/krb5.conf.simp.d/libdefaults-clockskew__setting') }
         it { is_expected.not_to contain_file('/etc/krb5.conf') }
       end
@@ -158,7 +161,8 @@ describe 'krb5' do
         it { is_expected.to compile.with_all_deps }
         it { is_expected.to create_file('/etc/krb5.conf.d').with_ensure('directory') }
         it { is_expected.to create_file('/etc/krb5.conf.simp.d').with_purge(true).with_recurse(true) }
-        it { is_expected.not_to contain_file('/etc/krb5.conf.d/zz_simp_includedir') }
+        it { is_expected.to create_file('/etc/krb5.conf.d/zz_simp_includedir').with_ensure('absent') }
+        it { is_expected.to create_file('/etc/krb5.conf').that_requires(['File[/etc/krb5.conf.d]', 'File[/etc/krb5.conf.simp.d]']) }
 
         it {
           is_expected.to create_file('/etc/krb5.conf')

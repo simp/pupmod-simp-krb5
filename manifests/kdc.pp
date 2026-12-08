@@ -37,10 +37,11 @@
 #   creates the principal database (see
 #   `krb5::kdc::config::initialize_database`).
 #
-#   * The database is created for, and the KDC serves, the `default_realm`
-#     in `/etc/krb5.conf`, so set `krb5::config::default_realm` to
-#     `$auto_realm` (the `simp:defaults` profile does) unless it is already
-#     configured.
+#   * `krb5kdc` and `kadmind` serve the `default_realm` in `/etc/krb5.conf`,
+#     and refuse to start without one, so set `krb5::config::default_realm`
+#     to `$auto_realm` (the `simp:defaults` profile does) unless it is
+#     already configured. When `krb5::config::default_realm` is unset, the
+#     database and admin principal are created for `$auto_realm`.
 #   @note This will simply use the system defaults. If you want something other
 #     than that, you'll need to call the `krb5::kdc::realm` define directly.
 #

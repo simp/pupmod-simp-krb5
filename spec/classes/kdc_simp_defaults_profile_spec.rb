@@ -54,7 +54,8 @@ describe 'krb5::kdc' do
         }
 
         it { is_expected.not_to contain_file_line('kdc.conf includedir') }
-        it { is_expected.to create_exec('initialize_principal_database') }
+        it { is_expected.to create_exec('initialize_principal_database').with_command('cat /var/kerberos/krb5kdc/.princ_db_creds | kdb5_util create -s -P -') }
+        it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_command(%r{\Akadmin.local -q 'addprinc }) }
         it { is_expected.to create_file("#{kdc_d}/kdcdefaults-kdc_ports__setting").with_content("[kdcdefaults]\n  kdc_ports = 88,750\n") }
         it { is_expected.to create_file("#{kdc_d}/kdcdefaults-kdc_tcp_ports__setting").with_content("[kdcdefaults]\n  kdc_tcp_ports = 88,750\n") }
         it { is_expected.to create_krb5_acl('remove_default').with_ensure('absent') }

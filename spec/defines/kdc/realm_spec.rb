@@ -69,9 +69,20 @@ describe 'krb5::kdc::realm' do
         end
 
         context 'with ensure => absent' do
-          let(:params) { { ensure: 'absent' } }
+          let(:hieradata) { 'firewall' }
+          let(:params) { { ensure: 'absent', initialize: true, kdc_ports: [88] } }
 
+          it { is_expected.to compile.with_all_deps }
           it { is_expected.to create_file(%(/var/kerberos/krb5kdc/kdc.conf.simp.d/#{title}__realm)).with_ensure('absent') }
+
+          it 'declares nothing else for the realm' do
+            is_expected.not_to contain_file("/var/kerberos/krb5kdc/kadm5_#{title}.acl")
+            is_expected.not_to contain_class('krb5::kdc::include_config_dir')
+            is_expected.not_to contain_iptables__listen__udp("#{title}_allow_kdc")
+            is_expected.not_to contain_krb5_acl("#{title}_puppet_auto_admin")
+            is_expected.not_to contain_exec('add_admin_principal_puppet_auto')
+            is_expected.not_to contain_exec('create_admin_principal_puppet_auto_keytab')
+          end
         end
 
         context 'with default_principal_flags' do
@@ -93,6 +104,19 @@ describe 'krb5::kdc::realm' do
           it { is_expected.to compile.with_all_deps }
           it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_provider('shell') }
           it { is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_provider('shell') }
+
+          # krb5.conf has no default_realm, so kadmin.local is told the realm
+          it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_command(%r{\Akadmin.local -r KRBTESTREALM -q }) }
+          it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_unless(%r{\Akadmin.local -r KRBTESTREALM -q }) }
+          it { is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_command(%r{\Akadmin.local -r KRBTESTREALM -q }) }
+        end
+
+        context 'with initialize = true and krb5::config::default_realm set' do
+          let(:hieradata) { 'krb5_default_realm' }
+          let(:params) { { initialize: true } }
+
+          it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_command(%r{\Akadmin.local -q }) }
+          it { is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_command(%r{\Akadmin.local -q }) }
         end
 
         context 'with firewall = true and initialize = true' do

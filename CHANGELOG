@@ -43,7 +43,8 @@
   (including the system crypto policy) take precedence over `config_dir`
 - Fixed `krb5::kdc::realm` failing to compile when `default_principal_flags`
   was set
-- Fixed `krb5::kdc::realm` ignoring `ensure => absent`
+- `krb5::kdc::realm` with `ensure => absent` removes the realm's configuration
+  file and declares nothing else for it; it used to be ignored
 - Fixed a `krb5::config::config_dir` other than the default not being created
 - Fixed `puppet apply --noop` failing before `krb5-server` is installed when
   host keytab generation or realm initialization is enabled

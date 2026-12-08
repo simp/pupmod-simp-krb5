@@ -282,6 +282,12 @@ file:
   includes it; with `replace_krb5_conf`, `/etc/krb5.conf` includes
   `/etc/krb5.conf.d` and then `config_dir`. In both cases the crypto policy
   takes precedence over the `permitted_*enctypes` settings.
+* If you set `config_dir` back to `/etc/krb5.conf.d` (without
+  `replace_krb5_conf`), the module stops managing the old directory and its
+  drop-in but leaves both in place, so the settings in it stay in effect. To
+  retire it, delete `/etc/krb5.conf.d/zz_simp_includedir` before the
+  directory: MIT Kerberos fails to start, in every client and daemon, when an
+  `includedir` names a directory that doesn't exist.
 
 The KDC uses the **last** value it reads, and reads `/etc/krb5.conf` (with
 its includes) after `kdc.conf`. KDC settings and realms are written to

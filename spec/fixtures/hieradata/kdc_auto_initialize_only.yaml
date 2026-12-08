@@ -1,0 +1,3 @@
+---
+krb5::kdc::auto_initialize: true
+krb5::kdc::config::kdb5_password: notarealpassword

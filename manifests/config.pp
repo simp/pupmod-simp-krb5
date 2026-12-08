@@ -163,6 +163,14 @@ class krb5::config (
       group   => 'root',
       mode    => '0644',
       content => "${_header}${_includes.map |$dir| { "includedir ${dir}\n" }.join}",
+      # MIT Kerberos fails to load a profile that includes a missing directory
+      require => File[$_includes],
+    }
+
+    # /etc/krb5.conf includes $config_dir itself, so a drop-in written for an
+    # earlier config_dir would only include a directory nothing manages.
+    file { "${_package_dir}/zz_simp_includedir":
+      ensure => 'absent',
     }
   }
   elsif !$_in_package_dir {
@@ -175,6 +183,7 @@ class krb5::config (
       mode    => '0644',
       seltype => 'krb5_conf_t',
       content => "includedir ${_config_dir}\n",
+      require => File[$_config_dir],
     }
   }
 
