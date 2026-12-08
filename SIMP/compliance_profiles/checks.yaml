@@ -1,0 +1,138 @@
+---
+# Checks for the `simp:defaults` profile, which restores the configuration
+# simp-krb5 managed by default before 9.0.0. Enforce it with:
+#
+#   compliance_engine::enforcement:
+#     - simp:defaults
+#
+# Deliberately not restored:
+#   * haveged, which 9.0.0 removes (use `krb5::rngd` and the simp/rngd module)
+#   * the SHA-1-only `krb5::enctypes` (`permitted_*enctypes`), which the
+#     EL9/EL10 FIPS crypto policy does not permit; the system crypto policy
+#     decides instead, as it already did before 9.0.0 wherever
+#     /etc/krb5.conf.d/crypto-policies was present
+#
+# `krb5::firewall` follows `simp_options::firewall`. A site that enforces this
+# profile needs either the simp/simp_options module (>= 3.2.0, which ships a
+# default for that key) or `simp_options::firewall` set in its own Hiera;
+# otherwise the catalog fails with "expects a Boolean value, got String".
+#
+# The default realm and the [domain_realm] mappings are derived from the
+# `networking.domain` fact; the module upcases realm names.
+version: 2.0.0
+checks:
+  'simp:defaults.krb5.firewall':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::firewall
+      value: "%{alias('simp_options::firewall')}"
+
+  # /etc/krb5.conf
+  'simp:defaults.krb5.config.config_dir':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::config_dir
+      value: /etc/krb5.conf.simp.d
+  'simp:defaults.krb5.config.replace_krb5_conf':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::replace_krb5_conf
+      value: true
+  'simp:defaults.krb5.config.purge_config_dir':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::purge_config_dir
+      value: true
+  'simp:defaults.krb5.config.default_realm':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::default_realm
+      value: "%{facts.networking.domain}"
+  'simp:defaults.krb5.config.domain_realm_entries':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::domain_realm_entries
+      value:
+        ".%{facts.networking.domain}": {}
+        "%{facts.networking.domain}": {}
+  'simp:defaults.krb5.config.dns_lookup_realm':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::dns_lookup_realm
+      value: false
+  'simp:defaults.krb5.config.dns_lookup_kdc':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::dns_lookup_kdc
+      value: true
+  'simp:defaults.krb5.config.renew_lifetime':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::renew_lifetime
+      value: 7d
+  'simp:defaults.krb5.config.forwardable':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::forwardable
+      value: true
+  'simp:defaults.krb5.config.clockskew':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::config::clockskew
+      value: 500
+
+  # KDC (only used where krb5::kdc is included)
+  'simp:defaults.krb5.kdc.auto_initialize':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::auto_initialize
+      value: true
+  'simp:defaults.krb5.kdc.auto_generate_host_keytabs':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::auto_generate_host_keytabs
+      value: true
+  'simp:defaults.krb5.kdc.config.initialize_database':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::initialize_database
+      value: true
+  'simp:defaults.krb5.kdc.config.replace_kdc_conf':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::replace_kdc_conf
+      value: true
+  'simp:defaults.krb5.kdc.config.purge_config_dir':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::purge_config_dir
+      value: true
+  'simp:defaults.krb5.kdc.config.remove_default_acl':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::remove_default_acl
+      value: true
+  'simp:defaults.krb5.kdc.config.kdc_ports':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::kdc_ports
+      value:
+        - 88
+        - 750
+  'simp:defaults.krb5.kdc.config.kdc_tcp_ports':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::config::kdc_tcp_ports
+      value:
+        - 88
+        - 750
+  'simp:defaults.krb5.kdc.service.ensure':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::service::ensure
+      value: running
+  'simp:defaults.krb5.kdc.service.enable':
+    type: puppet-class-parameter
+    settings:
+      parameter: krb5::kdc::service::enable
+      value: true

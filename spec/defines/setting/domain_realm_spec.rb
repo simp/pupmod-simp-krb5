@@ -6,11 +6,7 @@ describe 'krb5::setting::domain_realm' do
   context 'with supported operating systems' do
     on_supported_os.each do |os, os_facts|
       context "on #{os}" do
-        let(:facts) do
-          # to workaround service provider issues related to masking haveged
-          # when tests are run on GitLab runners which are docker containers
-          os_facts.merge({ haveged__rngd_enabled: false })
-        end
+        let(:facts) { os_facts }
 
         let(:pre_condition) { 'include krb5' }
 

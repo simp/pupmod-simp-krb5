@@ -1,0 +1,2 @@
+---
+krb5::config::default_realm: other.test

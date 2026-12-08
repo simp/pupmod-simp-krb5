@@ -1,0 +1,7 @@
+---
+compliance_engine::enforcement:
+  - simp:defaults
+# "Old behavior but safer": site Hiera outranks the profile.
+krb5::config::purge_config_dir: false
+krb5::kdc::config::purge_config_dir: false
+krb5::config::clockskew: 300

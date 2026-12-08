@@ -1,0 +1,3 @@
+---
+krb5::kdc::config::replace_kdc_conf: true
+krb5::kdc::config::purge_config_dir: true

@@ -15,11 +15,17 @@ describe 'krb5 class autokeys' do
         MANIFEST
       end
 
-      let(:hieradata) do
-        <<~HIERADATA
-          ---
-          krb5::kdc::auto_keytabs::introspect : true
-        HIERADATA
+      # The KDC features this suite relies on, set explicitly rather than
+      # through the simp:defaults profile
+      let(:kdc_hieradata) do
+        {
+          'krb5::config::default_realm'               => fact_on(host, 'networking.domain'),
+          'krb5::kdc::auto_initialize'                => true,
+          'krb5::kdc::auto_generate_host_keytabs'     => true,
+          'krb5::kdc::service::ensure'                => 'running',
+          'krb5::kdc::service::enable'                => true,
+          'krb5::kdc::auto_keytabs::introspect'       => true,
+        }
       end
 
       let(:puppet_confdir) do
@@ -42,7 +48,7 @@ describe 'krb5 class autokeys' do
       end
 
       it 'works with no errors' do
-        set_hieradata_on(host, hieradata)
+        set_hieradata_on(host, kdc_hieradata)
         apply_manifest_on(host, manifest, catch_failures: true)
       end
 
@@ -81,14 +87,7 @@ describe 'krb5 class autokeys' do
       end
 
       it 'generates keytabs for all known host principals if set' do
-        hieradata =
-          <<~HIERADATA
-            ---
-            krb5::kdc::auto_keytabs::introspect : true
-            krb5::kdc::auto_keytabs::all_known : true
-          HIERADATA
-
-        set_hieradata_on(host, hieradata)
+        set_hieradata_on(host, kdc_hieradata.merge('krb5::kdc::auto_keytabs::all_known' => true))
         apply_manifest_on(host, manifest, catch_failures: true)
 
         on(host, %(ls /var/simp/environments/production/site_files/krb5_files/files/keytabs/cool_test_bro/krb5.keytab))

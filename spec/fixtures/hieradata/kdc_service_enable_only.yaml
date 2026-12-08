@@ -1,0 +1,2 @@
+---
+krb5::kdc::service::enable: true

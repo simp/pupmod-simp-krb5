@@ -1,0 +1,4 @@
+---
+krb5::kdc::config::kdc_ports:
+  - 88
+  - 750

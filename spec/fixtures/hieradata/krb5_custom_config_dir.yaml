@@ -1,0 +1,3 @@
+---
+krb5::config::config_dir: /etc/krb5.conf.simp.d
+krb5::config::clockskew: 300

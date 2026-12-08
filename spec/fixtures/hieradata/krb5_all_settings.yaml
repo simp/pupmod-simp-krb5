@@ -1,0 +1,21 @@
+---
+krb5::config::default_realm: example.test
+krb5::config::dns_lookup_realm: false
+krb5::config::dns_lookup_kdc: true
+krb5::config::renew_lifetime: 7d
+krb5::config::forwardable: true
+krb5::config::clockskew: 500
+krb5::config::permitted_enctypes:
+  - aes256-cts-hmac-sha384-192
+  - aes128-cts-hmac-sha256-128
+krb5::config::permitted_tgs_enctypes:
+  - aes256-cts-hmac-sha384-192
+  - aes128-cts-hmac-sha256-128
+krb5::config::permitted_tkt_enctypes:
+  - aes256-cts-hmac-sha384-192
+krb5::config::domain_realm_entries:
+  .example.test: {}
+  other.test:
+    realm: other.test
+  gone.test:
+    ensure: absent

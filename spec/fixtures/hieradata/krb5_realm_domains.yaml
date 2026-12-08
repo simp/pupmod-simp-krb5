@@ -1,0 +1,10 @@
+---
+krb5::config::default_realm: example.test
+krb5::config::domain_realm_entries:
+  both.test:
+    realm: other.test
+    ensure: absent
+krb5::config::realm_domains:
+  - legacy.test
+  - --removed.test
+  - both.test

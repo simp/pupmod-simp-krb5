@@ -1,0 +1,2 @@
+---
+krb5::config::replace_krb5_conf: true

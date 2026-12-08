@@ -5,73 +5,122 @@ require 'spec_helper_acceptance'
 test_name 'krb5 class'
 
 describe 'krb5 class' do
-  hosts.each do |host|
-    # Exercise noop from a clean (uninstalled) state: on a fresh node the Sicura
-    # console previews the module with `puppet apply --noop`, which must not error
-    # even though nothing krb5 manages exists yet. Real idempotence is covered
-    # by the applies below. A post-convergence noop check is deliberately omitted:
-    # `puppet apply --noop --detailed-exitcodes` always exits 0, so it could never
-    # fail and would test nothing.
-    context 'in noop mode from a clean state' do
-      let(:manifest) { %(include 'krb5') }
+  include Krb5TestUtil
 
-      # Setup, not an assertion: as before(:context) a failure errors this context
-      # rather than aborting the whole suite under .rspec's --fail-fast. `puppet
-      # resource` exits 0 whether it removes the package or finds it already absent
-      # (no --detailed-exitcodes), so no acceptable_exit_codes override is needed.
+  hosts.each do |host|
+    # The Sicura console previews the module with `puppet apply --noop` before
+    # anything is installed. Preview the full `simp:defaults` KDC, not a bare
+    # include: a bare include only declares packages, so it could not fail.
+    context 'in noop mode from a clean state, with simp:defaults enforced' do
+      # Setup, not an assertion: as before(:context) a failure errors this
+      # context rather than aborting the whole suite under .rspec's --fail-fast.
       before(:context) do
+        on(host, 'puppet resource package krb5-server ensure=absent')
         on(host, 'puppet resource package krb5-workstation ensure=absent')
       end
 
-      it 'applies without errors in noop mode' do
-        apply_manifest_on(host, manifest, catch_failures: true, noop: true)
+      it 'previews without errors, and reports the changes it would make' do
+        with_simp_defaults_enforced(host) do
+          result = apply_manifest_on(host, 'include krb5::kdc', catch_failures: true, noop: true)
+
+          expect(result.output).to match(%r{Package\[krb5-server\]/ensure: .*\(noop\)})
+          expect(result.output).to match(%r{File\[/etc/krb5.conf\]/content: .*\(noop\)})
+          expect(result.output).to match(%r{Exec\[initialize_principal_database\]/returns: .*\(noop\)})
+          expect(result.output).to match(%r{Service\[krb5kdc\]/ensure: .*\(noop\)})
+        end
       end
     end
 
-    context 'with default setup' do
+    context 'with a bare include' do
       let(:manifest) { %(include 'krb5') }
+
+      # Record the packaged state before krb5 is ever applied
+      before(:context) do
+        on(host, 'puppet resource package krb5-workstation ensure=installed')
+        on(host, 'sha256sum /etc/krb5.conf > /root/krb5.conf.sha256 && ls -A /etc/krb5.conf.d > /root/krb5.conf.d.packaged')
+      end
 
       it 'works with no errors' do
         apply_manifest_on(host, manifest, catch_failures: true)
       end
 
       it 'is idempotent' do
-        apply_manifest_on(host, manifest, { catch_changes: true })
+        apply_manifest_on(host, manifest, catch_changes: true)
       end
 
-      ['krb5-workstation', 'pam_krb5'].each do |pkg|
-        it "package #{pkg} should be installed" do
-          host.check_for_package(pkg)
+      it 'leaves /etc/krb5.conf and /etc/krb5.conf.d alone' do
+        apply_manifest_on(host, manifest, catch_failures: true)
+
+        on(host, 'sha256sum --check --status /root/krb5.conf.sha256')
+        on(host, 'test "$(ls -A /etc/krb5.conf.d)" = "$(cat /root/krb5.conf.d.packaged)"')
+      end
+    end
+
+    # A single setting, enforced alone with no profile and no purge, must take
+    # effect; un-enforcing it later must leave it in place; `absent` removes it.
+    context 'with one setting enforced on its own' do
+      let(:manifest) { %(include 'krb5') }
+      let(:dropin) { '/etc/krb5.conf.d/00_simp_libdefaults-default_realm__setting' }
+
+      it 'takes effect when set' do
+        set_hieradata_on(host, { 'krb5::config::default_realm' => 'one.test' })
+        apply_manifest_on(host, manifest, catch_failures: true)
+        apply_manifest_on(host, manifest, catch_changes: true)
+
+        expect(client_default_realm(host)).to eq('ONE.TEST')
+      end
+
+      it 'stays in effect when no longer set' do
+        set_hieradata_on(host, {})
+        apply_manifest_on(host, manifest, catch_failures: true)
+
+        on(host, "test -f #{dropin}")
+        expect(client_default_realm(host)).to eq('ONE.TEST')
+      end
+
+      it "is removed when set to 'absent'" do
+        set_hieradata_on(host, { 'krb5::config::default_realm' => 'absent' })
+        apply_manifest_on(host, manifest, catch_failures: true)
+
+        on(host, "test ! -e #{dropin}")
+        expect(client_default_realm(host)).not_to eq('ONE.TEST')
+      end
+    end
+
+    # A config_dir other than /etc/krb5.conf.d is included by a drop-in, so it
+    # still takes effect without replacing /etc/krb5.conf.
+    context 'with a custom config_dir' do
+      let(:manifest) { %(include 'krb5') }
+
+      after(:context) do
+        on(host, 'rm -rf /etc/krb5.conf.d/zz_simp_includedir /etc/krb5.conf.simp.d')
+      end
+
+      it 'takes effect without replacing /etc/krb5.conf' do
+        set_hieradata_on(host, { 'krb5::config::config_dir' => '/etc/krb5.conf.simp.d', 'krb5::config::default_realm' => 'two.test' })
+        apply_manifest_on(host, manifest, catch_failures: true)
+        apply_manifest_on(host, manifest, catch_changes: true)
+
+        on(host, 'test -f /etc/krb5.conf.d/zz_simp_includedir')
+        on(host, 'sha256sum --check --status /root/krb5.conf.sha256')
+        expect(client_default_realm(host)).to eq('TWO.TEST')
+      end
+    end
+
+    context 'when acting as a KDC with simp:defaults enforced' do
+      let(:manifest) { %(include 'krb5::kdc') }
+      let(:realm) { fact_on(host, 'networking.domain').upcase }
+
+      it 'works with no errors' do
+        with_simp_defaults_enforced(host) do
+          apply_manifest_on(host, manifest, catch_failures: true)
         end
       end
 
-      it 'manages /etc/krb5.conf' do
-        result = on(host, 'cat /etc/krb5.conf')
-        expect(result.stdout).to include('This file managed by Puppet')
-      end
-
-      it 'setups a default realm' do
-        domain = fact_on(host, 'networking.domain')
-        result = on(host, "cat /etc/krb5.conf.simp.d/domain_realm-#{domain.tr('.', '-')}__setting")
-        expect(result.stdout).to match(%r{\[domain_realm\]\n\s+#{domain} = #{domain.upcase}}m)
-      end
-    end
-
-    context 'when acting as a KDC' do
-      let(:manifest) do
-        <<~MANIFEST
-          class { 'krb5::kdc':
-            trusted_nets => ["#{fact('ipaddress')}/24"],
-          }
-        MANIFEST
-      end
-
-      it 'works with no errors' do
-        apply_manifest_on(host, manifest, catch_failures: true)
-      end
-
       it 'is idempotent' do
-        apply_manifest_on(host, manifest, { catch_changes: true })
+        with_simp_defaults_enforced(host) do
+          apply_manifest_on(host, manifest, catch_changes: true)
+        end
       end
 
       ['krb5kdc', 'kadmin'].each do |svc|
@@ -82,14 +131,34 @@ describe 'krb5 class' do
         end
       end
 
+      it 'manages /etc/krb5.conf as before 9.0.0' do
+        result = on(host, 'cat /etc/krb5.conf')
+        expect(result.stdout).to include('This file managed by Puppet')
+        expect(result.stdout).to include('includedir /etc/krb5.conf.simp.d')
+      end
+
+      it 'sets up a default realm' do
+        domain = fact_on(host, 'networking.domain')
+        result = on(host, "cat /etc/krb5.conf.simp.d/domain_realm-#{domain.tr('.', '-')}__setting")
+        expect(result.stdout).to match(%r{\[domain_realm\]\n\s+#{domain} = #{domain.upcase}}m)
+      end
+
       it 'manages /var/kerberos/krb5kdc/kdc.conf' do
         result = on(host, 'cat /var/kerberos/krb5kdc/kdc.conf')
         expect(result.stdout).to include('This file managed by Puppet')
       end
 
-      it 'manages /var/kerberos/krb5kdc/kdc.conf.simp.d/kdcdefaults-kdc_ports__setting' do
+      it 'listens on the configured KDC ports' do
         result = on(host, 'cat /var/kerberos/krb5kdc/kdc.conf.simp.d/kdcdefaults-kdc_ports__setting')
         expect(result.stdout).to match(%r{\[kdcdefaults\]\n\s+kdc_ports = 88,750}m)
+      end
+
+      # simp/pupmod-simp-krb5#150: the EL9 and EL10 FIPS crypto policy only
+      # permits the SHA-2 enctypes, so the realm must have SHA-2 keys.
+      it 'creates SHA-2 keys for the realm' do
+        result = on(host, "kadmin.local -q 'getprinc krbtgt/#{realm}@#{realm}'")
+        expect(result.stdout).to match(%r{Key: vno \d+, aes256-cts-hmac-sha384-192})
+        expect(result.stdout).to match(%r{Key: vno \d+, aes128-cts-hmac-sha256-128})
       end
     end
 

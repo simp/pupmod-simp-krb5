@@ -165,4 +165,27 @@ describe provider_class do
       provider.sync_keytabs
     end
   end
+  context 'when kadmin.local cannot list the principals' do
+    before(:each) do
+      allow(provider).to receive(:execute).with(%r{list_principals}).and_raise(Puppet::ExecutionFailure, 'kadmin.local: No such file or directory')
+    end
+
+    it 'reports a pending change under noop' do
+      allow(resource).to receive(:noop?).and_return(true)
+
+      expect(provider.exists?).to be(false)
+    end
+
+    it 'fails outside of noop' do
+      allow(resource).to receive(:noop?).and_return(false)
+
+      expect { provider.exists? }.to raise_error(Puppet::ExecutionFailure)
+    end
+  end
+
+  it 'remains suitable when kadmin.local is not installed' do
+    allow(Puppet::Util).to receive(:which).with('kadmin.local').and_return(nil)
+
+    expect(described_class).to be_suitable
+  end
 end
