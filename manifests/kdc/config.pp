@@ -52,8 +52,13 @@
 #   Create the principal database, with `kdb5_util create -s`, if it does not
 #   exist
 #
-#   * The database is created for the `default_realm` in `/etc/krb5.conf`
-#   * Also done when `krb5::kdc::auto_initialize` is set
+#   * The database is created for the `default_realm` in `/etc/krb5.conf`.
+#     Without one, `kdb5_util` fails, and `krb5kdc` and `kadmind` refuse to
+#     start, so set `krb5::config::default_realm` unless it is already
+#     configured. Before 9.0.0 it defaulted to the domain.
+#   * Also done when `krb5::kdc::auto_initialize` is set. Then, if
+#     `krb5::config::default_realm` is unset, the database is created for
+#     `krb5::kdc::auto_realm` instead.
 #
 # @param replace_kdc_conf
 #   Replace `kdc.conf` with a file that only includes a `kdc.conf.d`
