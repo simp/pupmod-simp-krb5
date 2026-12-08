@@ -1,6 +1,6 @@
 {
   "name": "simp-krb5",
-  "version": "8.2.2",
+  "version": "9.0.0",
   "author": "SIMP Team",
   "summary": "Puppet management of the MIT kerberos stack",
   "license": "Apache-2.0",
@@ -26,10 +26,6 @@
   ],
   "simp": {
     "optional_dependencies": [
-      {
-        "name": "simp/haveged",
-        "version_requirement": ">= 0.4.5 < 1.0.0"
-      },
       {
         "name": "simp/iptables",
         "version_requirement": ">= 6.5.3 < 11.0.0"

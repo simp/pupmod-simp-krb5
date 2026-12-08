@@ -1,0 +1,2 @@
+---
+krb5::config::purge_config_dir: true

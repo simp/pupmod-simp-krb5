@@ -6,6 +6,34 @@ require 'yaml'
 require 'simp/beaker_helpers'
 include Simp::BeakerHelpers
 
+# Helpers shared by the krb5 acceptance suites
+module Krb5TestUtil
+  # Runs the block with `compliance_engine::enforcement: [simp:defaults]` in
+  # force, then puts the environment's hiera.yaml back. The Compliance Engine
+  # layer goes last, so it has the lowest priority, as it does at a real site.
+  # `extra_hieradata` is merged into the hieradata written for the block.
+  def with_simp_defaults_enforced(host, extra_hieradata = {})
+    original = get_hiera_config_on(host)
+    config = YAML.safe_load(original)
+    config['hierarchy'] << {
+      'name'       => 'Compliance Engine',
+      'lookup_key' => 'compliance_engine::enforcement',
+    }
+    set_hiera_config_on(host, config)
+    set_hieradata_on(host, { 'compliance_engine::enforcement' => ['simp:defaults'] }.merge(extra_hieradata))
+
+    yield
+  ensure
+    set_hiera_config_on(host, original) if original
+  end
+
+  # The default realm the Kerberos client library uses, as kinit reports it
+  def client_default_realm(host)
+    result = on(host, 'KRB5CCNAME=FILE:/tmp/krb5_acceptance_cc KRB5_TRACE=/dev/stderr timeout 10 kinit nobody </dev/null 2>&1', accept_all_exit_codes: true)
+    result.stdout[%r{nobody@([A-Za-z0-9.-]+)}, 1]
+  end
+end
+
 unless ENV['BEAKER_provision'] == 'no'
   hosts.each do |host|
     # Install Puppet
@@ -46,36 +74,6 @@ RSpec.configure do |c|
 
     # add PKI keys
     copy_keydist_to(server)
-
-    # The optional `haveged` daemon is unnecessary on EL9+: those kernels ship
-    # an always-seeded CRNG (jitterentropy) so /dev/random never blocks. On top
-    # of that, the EL9+ haveged.service unit is hardened with seccomp
-    # (SystemCallFilter), RestrictNamespaces, and MemoryDenyWriteExecute
-    # directives that the daemon cannot satisfy inside the nested,
-    # non-privileged container kernel used by GitHub Actions. The result is that
-    # haveged starts and is immediately killed, so Service[haveged] never stays
-    # `running` and the krb5 catalog is reported as non-idempotent on every
-    # second apply (EL8 is unaffected because its haveged unit is not hardened).
-    #
-    # krb5 itself does not require haveged for any of its functionality, so we
-    # disable the optional dependency on EL9+ where it provides no value and is
-    # broken-in-container. EL8 continues to exercise the krb5 -> haveged path.
-    #
-    # This is written to the per-node hiera layer (`data/nodes/<certname>.yaml`)
-    # rather than via `set_hieradata_on`, because that helper overwrites
-    # `data/common.yaml` on every call. Individual examples (e.g. the autokeys
-    # suite) set their own `common.yaml` data, which would otherwise clobber this
-    # setting. The per-node layer is both clobber-proof and higher priority than
-    # `common.yaml` in the default beaker hiera.yaml.
-    hosts.each do |sut|
-      next unless sut['platform'] =~ %r{el-(\d+)} && Regexp.last_match(1).to_i >= 9
-
-      codedir = on(sut, 'puppet config print codedir').stdout.strip
-      certname = fact_on(sut, 'networking.fqdn')
-      node_hiera = "#{codedir}/environments/production/data/nodes/#{certname}.yaml"
-      sut.mkdir_p(File.dirname(node_hiera))
-      create_remote_file(sut, node_hiera, { 'simp_options::haveged' => false }.to_yaml)
-    end
   rescue StandardError, ScriptError => e
     raise e unless ENV['PRY']
 

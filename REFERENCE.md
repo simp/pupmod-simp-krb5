@@ -8,15 +8,16 @@
 
 * [`krb5`](#krb5): Kerberos 5 management and manipulation
 * [`krb5::client`](#krb5--client): A client class that will connect with the given KDC
-* [`krb5::config`](#krb5--config): **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**  Basic configuration of the MIT Kerberos
-* [`krb5::config::default_settings`](#krb5--config--default_settings): Default System Settings
+* [`krb5::config`](#krb5--config): Basic configuration of the MIT Kerberos client
+* [`krb5::config::default_settings`](#krb5--config--default_settings): Write the `krb5::config` settings that are set
 * [`krb5::install`](#krb5--install): Install the MIT Kerberos client
 * [`krb5::kdc`](#krb5--kdc): The necessary structure to manage the Kerberos 5 KDC on a given system.
 * [`krb5::kdc::auto_keytabs`](#krb5--kdc--auto_keytabs): Provides a mechanism for auto-generating keytabs on the KDC as well as provisioning those keytabs for distribution via Puppet if possible.
 * [`krb5::kdc::config`](#krb5--kdc--config): Provides the necessary structure to manage the Kerberos 5 KDC on a given system.
 * [`krb5::kdc::firewall`](#krb5--kdc--firewall): Set up the firewall for the KDC
+* [`krb5::kdc::include_config_dir`](#krb5--kdc--include_config_dir): Create `krb5::kdc::config_dir` and have the KDC read it
 * [`krb5::kdc::install`](#krb5--kdc--install): Install the krb5kdc packages
-* [`krb5::kdc::selinux_hotfix`](#krb5--kdc--selinux_hotfix): This class provides a hotfix for a broken SELinux policy in EL7
+* [`krb5::kdc::selinux_hotfix`](#krb5--kdc--selinux_hotfix): Allow kadmind to read the client configuration directories that krb5 labels `krb5_conf_t`
 * [`krb5::kdc::service`](#krb5--kdc--service): Manage the KRB5 services
 * [`krb5::keytab`](#krb5--keytab): Distribute Kerberos keytabs in a sane manner
 
@@ -34,18 +35,34 @@
 
 ### Functions
 
+* [`krb5::conf_file_prefix`](#krb5--conf_file_prefix): The prefix for the name of a file this module writes to `$target`
 * [`krb5::munge_conf_filename`](#krb5--munge_conf_filename): Returns a string that is safe to use as a filename for including in  krb5 configuration files.
 * [`krb5::validate_time_duration`](#krb5--validate_time_duration): Validates that the passed string is a valid krb5 time duration per http://web.mit.edu/kerberos/krb5-1.13/doc/basic/date_format.html#duration.
+
+### Data types
+
+* [`Krb5::DomainRealmOptions`](#Krb5--DomainRealmOptions): Options for one entry of `krb5::config::domain_realm_entries`
 
 ## Classes
 
 ### <a name="krb5"></a>`krb5`
 
-This base class installs everything necessary for basic KRB client use
+This base class installs the packages for basic Kerberos client use. On its
+own it changes nothing else: every setting in `krb5::config` is unset by
+default, and an unset setting is left as the OS, the package or an
+administrator configured it.
 
-We modify the default ``/etc/krb5.conf`` to use an include structure under
-``/etc/krb5.conf.simp.d``. Each ``[subsection]`` is broken out into a
-separate directory and all files in that directory are included.
+Settings are written one per file, as drop-ins in
+`krb5::config::config_dir` (`/etc/krb5.conf.d` by default, which the
+packaged `/etc/krb5.conf` already includes).
+
+To restore the configuration this module managed by default before 9.0.0,
+enforce the `simp:defaults` compliance profile:
+
+```yaml
+compliance_engine::enforcement:
+  - simp:defaults
+```
 
 #### Parameters
 
@@ -53,7 +70,6 @@ The following parameters are available in the `krb5` class:
 
 * [`ldap`](#-krb5--ldap)
 * [`firewall`](#-krb5--firewall)
-* [`haveged`](#-krb5--haveged)
 * [`rngd`](#-krb5--rngd)
 * [`enctypes`](#-krb5--enctypes)
 
@@ -71,24 +87,12 @@ Default value: `simplib::lookup('simp_options::ldap', { 'default_value' => false
 
 Data type: `Boolean`
 
-Use the SIMP iptables module
+Use the SIMP iptables module to open the KDC ports when `krb5::kdc` is
+included
 
-Default value: `simplib::lookup('simp_options::firewall', { 'default_value' => false })`
+* The `simp:defaults` profile sets this to follow `simp_options::firewall`
 
-##### <a name="-krb5--haveged"></a>`haveged`
-
-Data type: `Optional[Boolean]`
-
-Deprecated; use `rngd` instead. Use the SIMP haveged module to provide
-entropy. `simp/haveged` is an optional dependency, so the module must be
-installed separately. This parameter will be removed in the next major
-release.
-
-* When unset, this follows `simp_options::haveged` (default `true`),
-  unless `rngd` is `true`, in which case haveged is not used
-* When `true`, a deprecation warning is emitted
-
-Default value: `undef`
+Default value: `false`
 
 ##### <a name="-krb5--rngd"></a>`rngd`
 
@@ -103,11 +107,21 @@ Default value: `false`
 
 ##### <a name="-krb5--enctypes"></a>`enctypes`
 
-Data type: `Array[String]`
+Data type: `Optional[Variant[Array[String[1], 1], Enum['absent']]]`
 
-An Array of default permitted encryption types
+The default for the `permitted_enctypes`, `permitted_tgs_enctypes` and
+`permitted_tkt_enctypes` settings in `krb5::config`
 
-Default value: `['aes256-cts-hmac-sha1-96', 'aes128-cts-hmac-sha1-96']`
+* Unset (the default): those settings are left alone, so the system crypto
+  policy (`/etc/krb5.conf.d/crypto-policies`) decides
+* `absent`: remove the settings
+* When set, the settings written to the default `config_dir` take
+  precedence over the system crypto policy. Make sure every enctype the
+  KDC issues keys for is permitted by the crypto policy in use (for
+  example, EL9 and EL10 in FIPS mode only permit
+  `aes256-cts-hmac-sha384-192` and `aes128-cts-hmac-sha256-128`).
+
+Default value: `undef`
 
 ### <a name="krb5--client"></a>`krb5::client`
 
@@ -147,14 +161,29 @@ Default value: `{}`
 
 **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
 
-Basic configuration of the MIT Kerberos client
+Every setting is unset by default, and an unset setting is left alone:
+whatever the OS, the package or an administrator configured stays in
+effect. A setting that is set is written to its own file in `$config_dir`,
+and `absent` removes that file.
+
+MIT Kerberos uses the **first** value it reads for a setting, and reads the
+files in an included directory in byte order. In the default `$config_dir`
+(`/etc/krb5.conf.d`, which the packaged `/etc/krb5.conf` includes before its
+own settings), each file is prefixed with `00_simp_` so that it is read
+before the system crypto policy (`crypto-policies`) and other packages'
+drop-ins. A setting made here therefore wins over the package defaults.
+
+Realm names are always written in upper case.
 
 #### Parameters
 
 The following parameters are available in the `krb5::config` class:
 
 * [`config_dir`](#-krb5--config--config_dir)
+* [`replace_krb5_conf`](#-krb5--config--replace_krb5_conf)
+* [`purge_config_dir`](#-krb5--config--purge_config_dir)
 * [`default_realm`](#-krb5--config--default_realm)
+* [`domain_realm_entries`](#-krb5--config--domain_realm_entries)
 * [`realm_domains`](#-krb5--config--realm_domains)
 * [`dns_lookup_realm`](#-krb5--config--dns_lookup_realm)
 * [`dns_lookup_kdc`](#-krb5--config--dns_lookup_kdc)
@@ -164,113 +193,159 @@ The following parameters are available in the `krb5::config` class:
 * [`permitted_tgs_enctypes`](#-krb5--config--permitted_tgs_enctypes)
 * [`permitted_tkt_enctypes`](#-krb5--config--permitted_tkt_enctypes)
 * [`permitted_enctypes`](#-krb5--config--permitted_enctypes)
-* [`puppet_exclusive_managed`](#-krb5--config--puppet_exclusive_managed)
 
 ##### <a name="-krb5--config--config_dir"></a>`config_dir`
 
 Data type: `Stdlib::Absolutepath`
 
-The path to the Puppet managed config files.
+The directory the settings are written to
 
-Default value: `'/etc/krb5.conf.simp.d'`
+* `/etc/krb5.conf.d` (the default) needs no change to `/etc/krb5.conf`
+* Any other directory is created and read after the files in
+  `/etc/krb5.conf.d`. Unless `replace_krb5_conf` is set, a
+  `/etc/krb5.conf.d/zz_simp_includedir` drop-in includes it.
 
-##### <a name="-krb5--config--default_realm"></a>`default_realm`
+Default value: `'/etc/krb5.conf.d'`
 
-Data type: `String`
-
-Default realm to which to bind.
-
-Default value: `upcase($facts['networking']['domain'])`
-
-##### <a name="-krb5--config--realm_domains"></a>`realm_domains`
-
-Data type: `Array[String]`
-
-Array of domains bound to the default realm set
-in $default_realm.
-
-Default value: `[".${facts['networking']['domain']}", $facts['networking']['domain']]`
-
-##### <a name="-krb5--config--dns_lookup_realm"></a>`dns_lookup_realm`
+##### <a name="-krb5--config--replace_krb5_conf"></a>`replace_krb5_conf`
 
 Data type: `Boolean`
 
-Use DNS TXT records to lookup the realm.
+Replace `/etc/krb5.conf` with a file that only includes `/etc/krb5.conf.d`
+and then `$config_dir`, and manage `/etc/krb5.conf.d`
+
+* **Destructive:** this discards the settings that the package and any
+  administrator put in `/etc/krb5.conf`. This was the behavior before
+  9.0.0, and the `simp:defaults` profile restores it.
 
 Default value: `false`
 
-##### <a name="-krb5--config--dns_lookup_kdc"></a>`dns_lookup_kdc`
+##### <a name="-krb5--config--purge_config_dir"></a>`purge_config_dir`
 
 Data type: `Boolean`
 
-Use DNS SRV records to lookup the KDC.
+Remove every file in `$config_dir` that Puppet does not manage
 
-Default value: `true`
+* **Destructive:** this removes files placed there by administrators,
+  other modules or earlier Puppet runs with different settings. This was
+  the behavior before 9.0.0, and the `simp:defaults` profile restores it.
+* Not allowed when `$config_dir` is `/etc/krb5.conf.d`, which is shared
+  with the system crypto policy and other packages
+
+Default value: `false`
+
+##### <a name="-krb5--config--default_realm"></a>`default_realm`
+
+Data type: `Optional[String[1]]`
+
+The `default_realm` setting. Upcased when written.
+
+Default value: `undef`
+
+##### <a name="-krb5--config--domain_realm_entries"></a>`domain_realm_entries`
+
+Data type: `Hash[String[1], Krb5::DomainRealmOptions]`
+
+`[domain_realm]` mappings, each domain mapped to its options
+
+* `{}` maps the domain to `$default_realm`
+* `realm` maps it to another realm
+* `ensure => absent` removes the mapping
+* Merged with the `deep` strategy, so Hiera layers can add or remove
+  single entries
+
+Default value: `{}`
+
+##### <a name="-krb5--config--realm_domains"></a>`realm_domains`
+
+Data type: `Array[String[1]]`
+
+**Deprecated:** use `domain_realm_entries`. An Array of domains mapped to
+`$default_realm`. Applied after `domain_realm_entries`, so it wins for a
+domain listed in both; an entry starting with `--` removes that mapping.
+This parameter will be removed in the next major release.
+
+Default value: `[]`
+
+##### <a name="-krb5--config--dns_lookup_realm"></a>`dns_lookup_realm`
+
+Data type: `Optional[Variant[Boolean, Enum['absent']]]`
+
+The `dns_lookup_realm` setting: use DNS TXT records to look up the realm
+
+Default value: `undef`
+
+##### <a name="-krb5--config--dns_lookup_kdc"></a>`dns_lookup_kdc`
+
+Data type: `Optional[Variant[Boolean, Enum['absent']]]`
+
+The `dns_lookup_kdc` setting: use DNS SRV records to look up the KDC
+
+Default value: `undef`
 
 ##### <a name="-krb5--config--renew_lifetime"></a>`renew_lifetime`
 
-Data type: `String`
+Data type: `Optional[String[1]]`
 
-The default renewable lifetime for initial
-tickets. Should be a valid krb5 Time Duration string.
-@see http://web.mit.edu/kerberos/krb5-1.13/doc/basic/date_format.html#duration
+The `renew_lifetime` setting: the default renewable lifetime for initial
+tickets, as a krb5 time duration
+@see https://web.mit.edu/kerberos/krb5-latest/doc/basic/date_format.html#duration
 
-Default value: `'7d'`
+Default value: `undef`
 
 ##### <a name="-krb5--config--forwardable"></a>`forwardable`
 
-Data type: `Boolean`
+Data type: `Optional[Variant[Boolean, Enum['absent']]]`
 
-Whether or not to make initial tickets
-forwardable by default. This is needed for SSH GSSAPI.
+The `forwardable` setting: make initial tickets forwardable by default.
+This is needed for SSH GSSAPI delegation.
 
-Default value: `true`
+Default value: `undef`
 
 ##### <a name="-krb5--config--clockskew"></a>`clockskew`
 
-Data type: `Integer[0]`
+Data type: `Optional[Variant[Integer[0], Enum['absent']]]`
 
-Max allowable amount of seconds of clockskew allowed
-before assuming that a message is invalid.
+The `clockskew` setting: the maximum clock skew, in seconds, before a
+message is considered invalid
 
-Default value: `500`
+Default value: `undef`
 
 ##### <a name="-krb5--config--permitted_tgs_enctypes"></a>`permitted_tgs_enctypes`
 
-Data type: `Array[String]`
+Data type: `Optional[Variant[Array[String[1], 1], Enum['absent']]]`
 
-Supported encryption types reported by the KDC.
+The `permitted_tgs_enctypes` setting. Defaults to `krb5::enctypes`.
 
 Default value: `$krb5::enctypes`
 
 ##### <a name="-krb5--config--permitted_tkt_enctypes"></a>`permitted_tkt_enctypes`
 
-Data type: `Array[String]`
+Data type: `Optional[Variant[Array[String[1], 1], Enum['absent']]]`
 
-Permitted client encryption types.
+The `permitted_tkt_enctypes` setting. Defaults to `krb5::enctypes`.
 
 Default value: `$krb5::enctypes`
 
 ##### <a name="-krb5--config--permitted_enctypes"></a>`permitted_enctypes`
 
-Data type: `Array[String]`
+Data type: `Optional[Variant[Array[String[1], 1], Enum['absent']]]`
 
-Permitted session key encryption types.
+The `permitted_enctypes` setting. Defaults to `krb5::enctypes`.
+
+* When unset, the system crypto policy decides
 
 Default value: `$krb5::enctypes`
-
-##### <a name="-krb5--config--puppet_exclusive_managed"></a>`puppet_exclusive_managed`
-
-Data type: `Boolean`
-
-Set to false to allow users to add files
-to the /etc/krb5.conf.d directory manually.
-
-Default value: `true`
 
 ### <a name="krb5--config--default_settings"></a>`krb5::config::default_settings`
 
 **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
+
+Each setting that is not `undef` gets its own `krb5::setting` file; `absent`
+removes that file. Unset settings declare nothing.
+
+This is a separate, included (not contained) class because every
+`krb5::setting` is ordered after `Class['krb5']`.
 
 ### <a name="krb5--install"></a>`krb5::install`
 
@@ -282,7 +357,6 @@ The following parameters are available in the `krb5::install` class:
 
 * [`packages`](#-krb5--install--packages)
 * [`ensure`](#-krb5--install--ensure)
-* [`haveged`](#-krb5--install--haveged)
 * [`rngd`](#-krb5--install--rngd)
 
 ##### <a name="-krb5--install--packages"></a>`packages`
@@ -305,14 +379,6 @@ The package state to ensure
 
 Default value: `simplib::lookup('simp_options::package_ensure', { 'default_value' => 'installed' })`
 
-##### <a name="-krb5--install--haveged"></a>`haveged`
-
-Data type: `Boolean`
-
-Include ``haveged`` for entropy generation (deprecated).
-
-Default value: `$krb5::haveged_enabled`
-
 ##### <a name="-krb5--install--rngd"></a>`rngd`
 
 Data type: `Boolean`
@@ -322,6 +388,12 @@ Include ``rngd`` for entropy generation.
 Default value: `$krb5::rngd`
 
 ### <a name="krb5--kdc"></a>`krb5::kdc`
+
+On its own, this class only installs the KDC packages. The services, the
+principal database, the default realm, the KDC settings and the host keytabs
+are each managed only when their parameters are set. The `simp:defaults`
+compliance profile restores the fully automated KDC this class set up by
+default before 9.0.0.
 
 The variables used here can be found in ``kdc.conf(5)``.
 
@@ -352,7 +424,6 @@ The following parameters are available in the `krb5::kdc` class:
 * [`config_dir`](#-krb5--kdc--config_dir)
 * [`ldap`](#-krb5--kdc--ldap)
 * [`firewall`](#-krb5--kdc--firewall)
-* [`haveged`](#-krb5--kdc--haveged)
 * [`rngd`](#-krb5--kdc--rngd)
 * [`auto_initialize`](#-krb5--kdc--auto_initialize)
 * [`auto_realm`](#-krb5--kdc--auto_realm)
@@ -395,15 +466,6 @@ If set, use the SIMP iptables module.
 
 Default value: `$krb5::firewall`
 
-##### <a name="-krb5--kdc--haveged"></a>`haveged`
-
-Data type: `Boolean`
-
-Deprecated; use `rngd`. If set, enable the HAVEGE daemon for
-entropy.
-
-Default value: `$krb5::haveged_enabled`
-
 ##### <a name="-krb5--kdc--rngd"></a>`rngd`
 
 Data type: `Boolean`
@@ -417,15 +479,22 @@ Default value: `$krb5::rngd`
 
 Data type: `Boolean`
 
-If set, create a default realm do all
-necessary work to set up the environment for production.
+If set, create a default realm and do all
+necessary work to set up the environment for production. This also
+creates the principal database (see
+`krb5::kdc::config::initialize_database`).
+
+* The database is created for, and the KDC serves, the `default_realm`
+  in `/etc/krb5.conf`, so set `krb5::config::default_realm` to
+  `$auto_realm` (the `simp:defaults` profile does) unless it is already
+  configured.
 @note This will simply use the system defaults. If you want something other
   than that, you'll need to call the `krb5::kdc::realm` define directly.
 
   If you select this, this *will* automatically initialize your Kerberos
   database and prepare your system to run.
 
-Default value: `true`
+Default value: `false`
 
 ##### <a name="-krb5--kdc--auto_realm"></a>`auto_realm`
 
@@ -476,7 +545,7 @@ hosts that Puppet currently knows about.
     path ~ ^/file_(metadata|content)/modules/krb5_files/([^/]+)
     allow $2
 
-Default value: `true`
+Default value: `false`
 
 ### <a name="krb5--kdc--auto_keytabs"></a>`krb5::kdc::auto_keytabs`
 
@@ -626,6 +695,15 @@ Default value: `true`
 
 The variables used here can be found in kdc.conf(5).
 
+Every setting is unset, and every destructive or bootstrapping action is
+off, by default.
+
+The KDC uses the **last** value it reads for a setting, and reads
+`/etc/krb5.conf` (and its includes) after `kdc.conf`. When this module
+writes to `krb5::kdc::config_dir`, it appends an `includedir` line for that
+directory to the end of `kdc.conf`, so the module's settings win over the
+ones above that line.
+
 Any variable *not* covered here can be managed using file resources.
 
 #### Examples
@@ -652,37 +730,94 @@ The following parameters are available in the `krb5::kdc::config` class:
 * [`kdb5_password`](#-krb5--kdc--config--kdb5_password)
 * [`kdc_ports`](#-krb5--kdc--config--kdc_ports)
 * [`kdc_tcp_ports`](#-krb5--kdc--config--kdc_tcp_ports)
+* [`initialize_database`](#-krb5--kdc--config--initialize_database)
+* [`replace_kdc_conf`](#-krb5--kdc--config--replace_kdc_conf)
+* [`purge_config_dir`](#-krb5--kdc--config--purge_config_dir)
+* [`remove_default_acl`](#-krb5--kdc--config--remove_default_acl)
 
 ##### <a name="-krb5--kdc--config--kdb5_password"></a>`kdb5_password`
 
-Data type: `String`
+Data type: `Optional[String[1]]`
 
-The password that should be used for auto-initializing the Principal
-database
+The password used to create the principal database
 
+* Only used when the database is created (see `initialize_database`)
+* When unset, a password is generated with `simplib::passgen`
 * If this password is changed, there will be **no** effect unless the
   password file is physically removed from the system
 
 @note For safety, the Principal database will *not* be rebuilt unless it is
   physically absent from the system
 
-Default value: `simplib::passgen('kdb5kdc', { 'length' => 1024 })`
+Default value: `undef`
 
 ##### <a name="-krb5--kdc--config--kdc_ports"></a>`kdc_ports`
 
-Data type: `Array[Simplib::Port]`
+Data type: `Optional[Variant[Array[Simplib::Port], Enum['absent']]]`
 
-The ``UDP`` ports on which the KDC should listen
+The `kdc_ports` setting: the UDP ports on which the KDC should listen.
+`absent` removes the setting; an empty Array writes nothing, as unset
+does.
 
-Default value: `[88, 750]`
+Default value: `undef`
 
 ##### <a name="-krb5--kdc--config--kdc_tcp_ports"></a>`kdc_tcp_ports`
 
-Data type: `Array[Simplib::Port]`
+Data type: `Optional[Variant[Array[Simplib::Port], Enum['absent']]]`
 
-The ``TCP`` ports on which the KDC should listen
+The `kdc_tcp_ports` setting: the TCP ports on which the KDC should
+listen. `absent` removes the setting; an empty Array writes nothing, as
+unset does.
 
-Default value: `[88, 750]`
+Default value: `undef`
+
+##### <a name="-krb5--kdc--config--initialize_database"></a>`initialize_database`
+
+Data type: `Boolean`
+
+Create the principal database, with `kdb5_util create -s`, if it does not
+exist
+
+* The database is created for the `default_realm` in `/etc/krb5.conf`
+* Also done when `krb5::kdc::auto_initialize` is set
+
+Default value: `false`
+
+##### <a name="-krb5--kdc--config--replace_kdc_conf"></a>`replace_kdc_conf`
+
+Data type: `Boolean`
+
+Replace `kdc.conf` with a file that only includes a `kdc.conf.d`
+directory (which is created) and then `krb5::kdc::config_dir`
+
+* **Destructive:** this discards the settings that the package and any
+  administrator put in `kdc.conf`. This was the behavior before 9.0.0,
+  and the `simp:defaults` profile restores it.
+* When unset, an `includedir` line is added to the end of the existing
+  `kdc.conf` instead, when this module writes to `krb5::kdc::config_dir`
+
+Default value: `false`
+
+##### <a name="-krb5--kdc--config--purge_config_dir"></a>`purge_config_dir`
+
+Data type: `Boolean`
+
+Remove every file in `krb5::kdc::config_dir` that Puppet does not manage
+
+* **Destructive:** this removes files placed there by administrators,
+  other modules or earlier Puppet runs with different settings. This was
+  the behavior before 9.0.0, and the `simp:defaults` profile restores it.
+
+Default value: `false`
+
+##### <a name="-krb5--kdc--config--remove_default_acl"></a>`remove_default_acl`
+
+Data type: `Boolean`
+
+Remove the example `*/admin@EXAMPLE.COM` entry from
+`/var/kerberos/krb5kdc/kadm5.acl`
+
+Default value: `false`
 
 ### <a name="krb5--kdc--firewall"></a>`krb5::kdc::firewall`
 
@@ -705,7 +840,7 @@ Data type: `Array[Simplib::Port]`
 
 The ``UDP`` ports on which the KDC should listen
 
-Default value: `$krb5::kdc::config::kdc_ports`
+Default value: `$krb5::kdc::config::effective_kdc_ports`
 
 ##### <a name="-krb5--kdc--firewall--kdc_tcp_ports"></a>`kdc_tcp_ports`
 
@@ -713,7 +848,7 @@ Data type: `Array[Simplib::Port]`
 
 The ``TCP`` ports on which the KDC should listen
 
-Default value: `$krb5::kdc::config::kdc_tcp_ports`
+Default value: `$krb5::kdc::config::effective_kdc_tcp_ports`
 
 ##### <a name="-krb5--kdc--firewall--trusted_nets"></a>`trusted_nets`
 
@@ -751,6 +886,18 @@ The ``TCP`` ports on which kadmind should listen
 
 Default value: `[464, 749]`
 
+### <a name="krb5--kdc--include_config_dir"></a>`krb5::kdc::include_config_dir`
+
+**NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
+
+Included by whatever writes to `krb5::kdc::config_dir`: KDC settings in
+`krb5::kdc::config` and every `krb5::kdc::realm`.
+
+Unless `krb5::kdc::config::replace_kdc_conf` is set, an `includedir` line is
+added to the end of the existing `kdc.conf`. The KDC uses the last value it
+reads for a setting, so the settings in `krb5::kdc::config_dir` take
+precedence over the ones above that line.
+
 ### <a name="krb5--kdc--install"></a>`krb5::kdc::install`
 
 **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
@@ -776,11 +923,26 @@ Default value: `simplib::lookup('simp_options::package_ensure', { 'default_value
 
 **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
 
-The OS confinement of this class should be done elsewhere.
+`krb5::config` labels the directories it manages (a `config_dir` other than
+`/etc/krb5.conf.d`, and `/etc/krb5.conf.d` itself with `replace_krb5_conf`)
+`krb5_conf_t`. The stock EL8-EL10 policy has no rule allowing `kadmind_t` to
+read directories of that type, so `krb5::kdc` applies this module on hosts
+with SELinux enabled whenever `krb5::config` manages one of them.
+
+The directories under `/var/kerberos/krb5kdc` keep their default type,
+`krb5kdc_conf_t`, which the stock policy already lets both daemons read.
 
 ### <a name="krb5--kdc--service"></a>`krb5::kdc::service`
 
 **NOTE: THIS IS A [PRIVATE](https://github.com/puppetlabs/puppetlabs-stdlib#assert_private) CLASS**
+
+The `krb5kdc` and `kadmin` services are only managed when `ensure` or
+`enable` is set. When they are not managed, configuration changes are
+written but not loaded; restart the services to apply them:
+
+```shell
+systemctl restart krb5kdc kadmin
+```
 
 #### Parameters
 
@@ -791,19 +953,21 @@ The following parameters are available in the `krb5::kdc::service` class:
 
 ##### <a name="-krb5--kdc--service--ensure"></a>`ensure`
 
-Data type: `String`
+Data type: `Optional[String[1]]`
 
-May be one of 'running' or 'stopped'.
+May be one of 'running' or 'stopped'. Unset leaves the
+services' state alone.
 
-Default value: `'running'`
+Default value: `undef`
 
 ##### <a name="-krb5--kdc--service--enable"></a>`enable`
 
-Data type: `Boolean`
+Data type: `Optional[Boolean]`
 
-If true, enable the services at boot time.
+If true, enable the services at boot time. Unset leaves the
+services' boot setting alone.
 
-Default value: `true`
+Default value: `undef`
 
 ### <a name="krb5--keytab"></a>`krb5::keytab`
 
@@ -854,7 +1018,10 @@ Default value: `'0400'`
 
 ### <a name="krb5--kdc--realm"></a>`krb5::kdc::realm`
 
-Note: The kdc.conf file is *fully managed* by Puppet
+The realm is written to its own file in `$config_dir`, which
+`krb5::kdc::include_config_dir` adds to the KDC configuration. The file is
+written before the principal database is created, so that a database created
+by `krb5::kdc` uses this realm's `master_key_type` and `supported_enctypes`.
 
 * **See also**
   * kdc.conf(5)
@@ -1083,8 +1250,24 @@ Default value: `undef`
 Data type: `Array[String]`
 
 The default key/salt combinations for this realm.
+The default creates SHA-2 keys first and SHA-1 keys after them, which
+every supported release can use, including EL9 and EL10 with the FIPS
+crypto policy (which only permits the SHA-2 enctypes).
 
-Default value: `['aes256-cts:normal', 'aes128-cts:normal']`
+* Changing this only affects keys created afterwards. To add the new key
+  types to an existing principal, change its keys (for example
+  `kadmin.local -q 'cpw -randkey -keepold krbtgt/<REALM>'`).
+
+Default value:
+
+```puppet
+[
+    'aes256-cts-hmac-sha384-192:normal',
+    'aes128-cts-hmac-sha256-128:normal',
+    'aes256-cts-hmac-sha1-96:normal',
+    'aes128-cts-hmac-sha1-96:normal',
+  ]
+```
 
 ##### <a name="-krb5--kdc--realm--reject_bad_transit"></a>`reject_bad_transit`
 
@@ -1107,7 +1290,7 @@ Default value: `simplib::lookup('krb5::kdc::config_dir', { 'default_value' => '/
 
 Data type: `String`
 
-Whether to set or clear the key.
+Whether to write or remove this realm's configuration file.
 Valid values are 'present' and 'absent'. Setting anything besides 'absent'
 will default to 'present'.
 
@@ -1122,6 +1305,10 @@ Whether to add appropriate iptables rules for KDC
 Default value: `simplib::lookup('krb5::kdc::firewall', { 'default_value' => false })`
 
 ### <a name="krb5--setting"></a>`krb5::setting`
+
+Each setting is written to its own file in `$target`. In
+`/etc/krb5.conf.d`, the file name is prefixed with `00_simp_` so that it is
+read before the other drop-ins there (see `krb5::conf_file_prefix`).
 
 Sections with nested sub-sections or allowed repeated keys have their own
 specialized defines.
@@ -1540,6 +1727,32 @@ Default value: `root`
 
 ## Functions
 
+### <a name="krb5--conf_file_prefix"></a>`krb5::conf_file_prefix`
+
+Type: Puppet Language
+
+MIT Kerberos reads the files in an included directory in byte order and uses
+the first value it finds for a setting. Files written to `/etc/krb5.conf.d`,
+which also holds the system crypto policy (`crypto-policies`) and other
+packages' drop-ins, are prefixed with `00_simp_` so that they are read first.
+Files in any other directory keep their unprefixed names.
+
+#### `krb5::conf_file_prefix(Stdlib::Absolutepath $target)`
+
+MIT Kerberos reads the files in an included directory in byte order and uses
+the first value it finds for a setting. Files written to `/etc/krb5.conf.d`,
+which also holds the system crypto policy (`crypto-policies`) and other
+packages' drop-ins, are prefixed with `00_simp_` so that they are read first.
+Files in any other directory keep their unprefixed names.
+
+Returns: `String` `00_simp_` for `/etc/krb5.conf.d`, otherwise an empty String
+
+##### `target`
+
+Data type: `Stdlib::Absolutepath`
+
+The directory the file is written to
+
 ### <a name="krb5--munge_conf_filename"></a>`krb5::munge_conf_filename`
 
 Type: Ruby 4.x API
@@ -1579,3 +1792,32 @@ Returns: `Undef`
 Data type: `String`
 
 Time duration string to be validated
+
+## Data types
+
+### <a name="Krb5--DomainRealmOptions"></a>`Krb5::DomainRealmOptions`
+
+An empty Hash means `{ ensure => present }`, mapped to
+`krb5::config::default_realm`. New options are added here as Optional keys,
+so existing data keeps validating.
+
+#### Examples
+
+##### Map a domain to a specific realm, and remove another mapping
+
+```puppet
+krb5::config::domain_realm_entries:
+  '.example.com':
+    realm: EXAMPLE.COM
+  'old.example.com':
+    ensure: absent
+```
+
+Alias of
+
+```puppet
+Struct[{
+    Optional['ensure'] => Enum['present', 'absent'],
+    Optional['realm']  => String[1],
+}]
+```

@@ -1,5 +1,9 @@
 # @summary Allows you to set individual configuration elements in ``/etc/krb5.conf``.
 #
+# Each setting is written to its own file in `$target`. In
+# `/etc/krb5.conf.d`, the file name is prefixed with `00_simp_` so that it is
+# read before the other drop-ins there (see `krb5::conf_file_prefix`).
+#
 # Sections with nested sub-sections or allowed repeated keys have their own
 # specialized defines.
 #
@@ -51,7 +55,9 @@ define krb5::setting (
 
   $_name = krb5::munge_conf_filename($name)
 
-  file { "${target}/${_name}__setting":
+  $_prefix = krb5::conf_file_prefix($target)
+
+  file { "${target}/${_prefix}${_name}__setting":
     ensure  => $ensure,
     owner   => 'root',
     group   => 'root',

@@ -1,0 +1,3 @@
+---
+krb5::kdc::config::kdc_ports: []
+krb5::kdc::config::kdc_tcp_ports: []

@@ -1,3 +1,59 @@
+* Mon Dec 07 2026 Steven Pritchard <steve@sicura.us> - 9.0.0
+- **BREAKING:** `include krb5` only installs the client packages. Every
+  `krb5::config` setting is unset by default and is only written when set;
+  `absent` removes it. `/etc/krb5.conf` is no longer replaced and no directory
+  is purged. Enforce the `simp:defaults` compliance profile to restore the
+  previous behavior.
+- **BREAKING:** `krb5::config::config_dir` defaults to `/etc/krb5.conf.d`.
+  Settings there are prefixed `00_simp_` so they take precedence over the
+  system crypto policy and the packaged defaults
+- **BREAKING:** `include krb5::kdc` only installs the KDC packages.
+  `krb5::kdc::auto_initialize` and `krb5::kdc::auto_generate_host_keytabs`
+  default to `false`, the services are only managed when
+  `krb5::kdc::service::ensure` or `enable` is set, and `kdc_ports` and
+  `kdc_tcp_ports` are unset. `kdc.conf` gets an `includedir` line instead of
+  being replaced.
+- **BREAKING:** `krb5::firewall` no longer follows `simp_options::firewall`;
+  the `simp:defaults` profile restores that
+- **BREAKING:** Remove haveged support: `krb5::haveged`,
+  `krb5::install::haveged`, `krb5::kdc::haveged` and the `simp/haveged`
+  optional dependency. Use `krb5::rngd`.
+- **BREAKING:** Remove `krb5::config::puppet_exclusive_managed`, which had no
+  effect
+- **BREAKING:** `krb5::enctypes` is unset by default, so the system crypto
+  policy decides the permitted enctypes. It no longer defaults to the SHA-1
+  enctypes, which the EL9 and EL10 FIPS crypto policy does not permit.
+- **BREAKING:** `krb5::kdc::realm::supported_enctypes` defaults to the SHA-2
+  enctypes followed by the SHA-1 ones, so new realms work with the EL9 and
+  EL10 FIPS crypto policy. Existing principals keep their keys until they are
+  changed.
+- **BREAKING:** `krb5::config::default_realm` and `[domain_realm]` realms are
+  written in upper case
+- Add the `simp:defaults` compliance profile, which restores the pre-9.0.0
+  defaults except haveged and the SHA-1 enctypes. Activate it with
+  `compliance_engine::enforcement: [simp:defaults]`.
+- Add `krb5::config::replace_krb5_conf`, `krb5::config::purge_config_dir`,
+  `krb5::kdc::config::initialize_database`,
+  `krb5::kdc::config::replace_kdc_conf`, `krb5::kdc::config::purge_config_dir`
+  and `krb5::kdc::config::remove_default_acl` to opt in to the destructive or
+  bootstrapping behavior that used to be automatic
+- Add `krb5::config::domain_realm_entries` and deprecate
+  `krb5::config::realm_domains`
+- Document that, with `replace_krb5_conf`, the files in `/etc/krb5.conf.d`
+  (including the system crypto policy) take precedence over `config_dir`
+- Fixed `krb5::kdc::realm` failing to compile when `default_principal_flags`
+  was set
+- Fixed `krb5::kdc::realm` ignoring `ensure => absent`
+- Fixed a `krb5::config::config_dir` other than the default not being created
+- Fixed `puppet apply --noop` failing before `krb5-server` is installed when
+  host keytab generation or realm initialization is enabled
+- The realm configuration is written before the principal database is
+  created, so the database uses the realm's `master_key_type` and
+  `supported_enctypes`
+- The KDC SELinux hotfix is only applied when `krb5::config` manages a
+  directory it labels `krb5_conf_t` (a custom `config_dir`, or
+  `replace_krb5_conf`); the stock policy covers the rest
+
 * Tue Nov 24 2026 Hazel Caballero <hazel@sicura.us> - 8.2.2
 - Fixed the krb5kdc SELinux hotfix policy on EL10, which was missing the
   `getattr` permission because the OS release was compared as a string

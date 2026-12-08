@@ -1,0 +1,4 @@
+---
+krb5::config::config_dir: /etc/krb5.conf.simp.d
+krb5::config::replace_krb5_conf: true
+krb5::config::purge_config_dir: true

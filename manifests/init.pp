@@ -1,10 +1,21 @@
 # @summary Kerberos 5 management and manipulation
 #
-# This base class installs everything necessary for basic KRB client use
+# This base class installs the packages for basic Kerberos client use. On its
+# own it changes nothing else: every setting in `krb5::config` is unset by
+# default, and an unset setting is left as the OS, the package or an
+# administrator configured it.
 #
-# We modify the default ``/etc/krb5.conf`` to use an include structure under
-# ``/etc/krb5.conf.simp.d``. Each ``[subsection]`` is broken out into a
-# separate directory and all files in that directory are included.
+# Settings are written one per file, as drop-ins in
+# `krb5::config::config_dir` (`/etc/krb5.conf.d` by default, which the
+# packaged `/etc/krb5.conf` already includes).
+#
+# To restore the configuration this module managed by default before 9.0.0,
+# enforce the `simp:defaults` compliance profile:
+#
+# ```yaml
+# compliance_engine::enforcement:
+#   - simp:defaults
+# ```
 #
 # @param ldap
 #   Configure the system to incorporate LDAP components
@@ -12,17 +23,10 @@
 #   * This presently does **not** set up the LDAP back-end for KRB5
 #
 # @param firewall
-#   Use the SIMP iptables module
+#   Use the SIMP iptables module to open the KDC ports when `krb5::kdc` is
+#   included
 #
-# @param haveged
-#   Deprecated; use `rngd` instead. Use the SIMP haveged module to provide
-#   entropy. `simp/haveged` is an optional dependency, so the module must be
-#   installed separately. This parameter will be removed in the next major
-#   release.
-#
-#   * When unset, this follows `simp_options::haveged` (default `true`),
-#     unless `rngd` is `true`, in which case haveged is not used
-#   * When `true`, a deprecation warning is emitted
+#   * The `simp:defaults` profile sets this to follow `simp_options::firewall`
 #
 # @param rngd
 #   Include the SIMP `rngd` class to provide entropy. By default `rngd` only
@@ -31,32 +35,27 @@
 #   realm initialization.
 #
 # @param enctypes
-#   An Array of default permitted encryption types
+#   The default for the `permitted_enctypes`, `permitted_tgs_enctypes` and
+#   `permitted_tkt_enctypes` settings in `krb5::config`
+#
+#   * Unset (the default): those settings are left alone, so the system crypto
+#     policy (`/etc/krb5.conf.d/crypto-policies`) decides
+#   * `absent`: remove the settings
+#   * When set, the settings written to the default `config_dir` take
+#     precedence over the system crypto policy. Make sure every enctype the
+#     KDC issues keys for is permitted by the crypto policy in use (for
+#     example, EL9 and EL10 in FIPS mode only permit
+#     `aes256-cts-hmac-sha384-192` and `aes128-cts-hmac-sha256-128`).
 #
 # @author Trevor Vaughan <tvaughan@onyxpoint.com>
 #
 class krb5 (
-  Boolean           $ldap     = simplib::lookup('simp_options::ldap', { 'default_value' => false }),
-  Boolean           $firewall = simplib::lookup('simp_options::firewall', { 'default_value' => false }),
-  Optional[Boolean] $haveged  = undef,
-  Boolean           $rngd     = false,
-  Array[String]     $enctypes = ['aes256-cts-hmac-sha1-96', 'aes128-cts-hmac-sha1-96']
+  Boolean                                                $ldap     = simplib::lookup('simp_options::ldap', { 'default_value' => false }),
+  Boolean                                                $firewall = false,
+  Boolean                                                $rngd     = false,
+  Optional[Variant[Array[String[1], 1], Enum['absent']]] $enctypes = undef,
 ) {
   simplib::assert_metadata($module_name)
-
-  # Existing sites keep haveged unless they opt in to rngd or turn it off.
-  $haveged_enabled = $haveged ? {
-    undef   => (!$rngd and simplib::lookup('simp_options::haveged', { 'default_value' => true })),
-    default => $haveged,
-  }
-
-  if $haveged_enabled {
-    deprecation(
-      'krb5::haveged',
-      "${module_name}: haveged support is deprecated and will be removed in the next major release. Set 'krb5::rngd: true' (and 'krb5::haveged: false') to use 'simp/rngd' instead.",
-      false
-    )
-  }
 
   contain 'krb5::install'
   contain 'krb5::config'

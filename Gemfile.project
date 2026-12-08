@@ -1,0 +1,9 @@
+# frozen_string_literal: true
+
+# Per-module additions to the puppetsync-managed Gemfile.
+
+group :syntax do
+  # The compliance_engine fixture (used by the `simp:defaults` profile specs)
+  # requires `observer`, which left the stdlib as a default gem in Ruby 3.4.
+  gem 'observer', require: false
+end

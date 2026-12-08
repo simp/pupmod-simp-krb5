@@ -1,0 +1,26 @@
+---
+version: 2.0.0
+profiles:
+  simp:defaults:
+    checks:
+      'simp:defaults.krb5.firewall': true
+      'simp:defaults.krb5.config.config_dir': true
+      'simp:defaults.krb5.config.replace_krb5_conf': true
+      'simp:defaults.krb5.config.purge_config_dir': true
+      'simp:defaults.krb5.config.default_realm': true
+      'simp:defaults.krb5.config.domain_realm_entries': true
+      'simp:defaults.krb5.config.dns_lookup_realm': true
+      'simp:defaults.krb5.config.dns_lookup_kdc': true
+      'simp:defaults.krb5.config.renew_lifetime': true
+      'simp:defaults.krb5.config.forwardable': true
+      'simp:defaults.krb5.config.clockskew': true
+      'simp:defaults.krb5.kdc.auto_initialize': true
+      'simp:defaults.krb5.kdc.auto_generate_host_keytabs': true
+      'simp:defaults.krb5.kdc.config.initialize_database': true
+      'simp:defaults.krb5.kdc.config.replace_kdc_conf': true
+      'simp:defaults.krb5.kdc.config.purge_config_dir': true
+      'simp:defaults.krb5.kdc.config.remove_default_acl': true
+      'simp:defaults.krb5.kdc.config.kdc_ports': true
+      'simp:defaults.krb5.kdc.config.kdc_tcp_ports': true
+      'simp:defaults.krb5.kdc.service.ensure': true
+      'simp:defaults.krb5.kdc.service.enable': true

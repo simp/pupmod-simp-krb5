@@ -1,0 +1,3 @@
+---
+krb5::kdc::config::initialize_database: true
+krb5::kdc::config::kdb5_password: notarealpassword

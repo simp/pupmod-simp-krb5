@@ -12,7 +12,9 @@ Puppet::Type.type(:krb5kdc_auto_keytabs).provide :generate do
       them if necessary
   DESC
 
-  commands kadmin: 'kadmin.local'
+  # Not `commands`: that would make the provider unsuitable, and the resource
+  # fail, under --noop on a KDC where krb5-server is not installed yet.
+  optional_commands kadmin: 'kadmin.local'
 
   def exists?
     require 'fileutils'
@@ -31,7 +33,18 @@ Puppet::Type.type(:krb5kdc_auto_keytabs).provide :generate do
     # No reason to do all the processing if we're just trying to delete things
     return File.directory?(target_dir) if resource[:ensure].to_s == 'absent'
 
-    principal_list = execute(%(#{command(:kadmin)} -q "list_principals")).split.map(&:strip)
+    begin
+      principal_list = execute(%(#{command(:kadmin)} -q "list_principals")).split.map(&:strip)
+    rescue Puppet::Error, Errno::ENOENT => e
+      # Under --noop the KDC may not be installed or initialized yet. Report a
+      # pending change instead of failing the preview.
+      raise unless resource.noop?
+
+      debug("Cannot list the KDC principals yet: #{e.message}")
+      @principals_to_process = {}
+      @principals_to_remove = []
+      return false
+    end
 
     # Extract all of the realms for which we are authoritative
     valid_realms = principal_list

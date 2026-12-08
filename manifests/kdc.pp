@@ -1,5 +1,11 @@
 # @summary The necessary structure to manage the Kerberos 5 KDC on a given system.
 #
+# On its own, this class only installs the KDC packages. The services, the
+# principal database, the default realm, the KDC settings and the host keytabs
+# are each managed only when their parameters are set. The `simp:defaults`
+# compliance profile restores the fully automated KDC this class set up by
+# default before 9.0.0.
+#
 # The variables used here can be found in ``kdc.conf(5)``.
 #
 # Any variable *not* covered here can be managed using file resources.
@@ -24,12 +30,17 @@
 #   components.
 #   @note This presently does not set up the LDAP back-end for KRB5
 # @param firewall  If set, use the SIMP iptables module.
-# @param haveged  Deprecated; use `rngd`. If set, enable the HAVEGE daemon for
-#   entropy.
 # @param rngd  If set, include the `rngd` class for entropy and order it before
 #   the realm initialization.
-# @param auto_initialize  If set, create a default realm do all
-#   necessary work to set up the environment for production.
+# @param auto_initialize  If set, create a default realm and do all
+#   necessary work to set up the environment for production. This also
+#   creates the principal database (see
+#   `krb5::kdc::config::initialize_database`).
+#
+#   * The database is created for, and the KDC serves, the `default_realm`
+#     in `/etc/krb5.conf`, so set `krb5::config::default_realm` to
+#     `$auto_realm` (the `simp:defaults` profile does) unless it is already
+#     configured.
 #   @note This will simply use the system defaults. If you want something other
 #     than that, you'll need to call the `krb5::kdc::realm` define directly.
 #
@@ -73,20 +84,13 @@ class krb5::kdc (
   Stdlib::Absolutepath $config_dir                 = '/var/kerberos/krb5kdc/kdc.conf.simp.d',
   Boolean              $ldap                       = $krb5::ldap,
   Boolean              $firewall                   = $krb5::firewall,
-  Boolean              $haveged                    = $krb5::haveged_enabled,
   Boolean              $rngd                       = $krb5::rngd,
-  Boolean              $auto_initialize            = true,
+  Boolean              $auto_initialize            = false,
   String               $auto_realm                 = $facts['networking']['domain'],
   String               $auto_management_principal  = 'puppet_auto',
-  Boolean              $auto_generate_host_keytabs = true
+  Boolean              $auto_generate_host_keytabs = false
 ) inherits krb5 {
   simplib::assert_metadata($module_name)
-
-  if $haveged {
-    simplib::assert_optional_dependency($module_name, 'simp/haveged')
-
-    include 'haveged'
-  }
 
   if $rngd { include 'rngd' }
 
@@ -99,9 +103,13 @@ class krb5::kdc (
   Class['krb5::kdc::install'] ~> Class['krb5::kdc::service']
   Class['krb5::kdc::config'] ~> Class['krb5::kdc::service']
 
-  # Hackery for a broken SELinux policy in EL7
-  contain 'krb5::kdc::selinux_hotfix'
-  Class['krb5::kdc::config'] -> Class['krb5::kdc::selinux_hotfix']
+  # krb5::config labels the client configuration directories it manages
+  # krb5_conf_t, which the stock policy does not let kadmind read.
+  if $krb5::config::replace_krb5_conf or ($krb5::config::config_dir.regsubst('/+$', '') != '/etc/krb5.conf.d') {
+    contain 'krb5::kdc::selinux_hotfix'
+
+    Class['krb5::kdc::install'] -> Class['krb5::kdc::selinux_hotfix']
+  }
 
   if $auto_initialize {
     krb5::kdc::realm { $auto_realm:
@@ -120,12 +128,11 @@ class krb5::kdc (
       }
     }
 
-    Class['krb5::kdc::config'] -> Krb5::Kdc::Realm[$auto_realm]
+    # The realm's configuration is written before the principal database is
+    # created (see krb5::kdc::realm), so the realm is not ordered after all of
+    # krb5::kdc::config.
+    Class['krb5::kdc::install'] -> Krb5::Kdc::Realm[$auto_realm]
     Krb5::Kdc::Realm[$auto_realm] ~> Class['krb5::kdc::service']
-
-    if $haveged {
-      Class['haveged'] -> Krb5::Kdc::Realm[$auto_realm]
-    }
 
     if $rngd {
       Class['rngd'] -> Krb5::Kdc::Realm[$auto_realm]

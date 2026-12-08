@@ -1,0 +1,6 @@
+---
+krb5::config::default_realm: absent
+krb5::config::dns_lookup_kdc: absent
+krb5::config::clockskew: absent
+krb5::config::renew_lifetime: absent
+krb5::enctypes: absent

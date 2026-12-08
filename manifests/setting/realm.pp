@@ -45,7 +45,9 @@ define krb5::setting::realm (
 
   $_name = krb5::munge_conf_filename($name)
 
-  file { "${target}/${_name}__realm":
+  $_prefix = krb5::conf_file_prefix($target)
+
+  file { "${target}/${_prefix}${_name}__realm":
     owner   => $owner,
     group   => $group,
     mode    => $mode,

@@ -29,11 +29,7 @@ describe 'krb5::kdc::realm' do
   context 'with supported operating systems' do
     on_supported_os.each do |os, os_facts|
       context "on #{os}" do
-        let(:facts) do
-          # to workaround service provider issues related to masking haveged
-          # when tests are run on GitLab runners which are docker containers
-          os_facts.merge({ haveged__rngd_enabled: false })
-        end
+        let(:facts) { os_facts }
 
         let(:pre_condition) { 'include krb5::kdc' }
         let(:title) { 'krbtestrealm' }
@@ -55,6 +51,48 @@ describe 'krb5::kdc::realm' do
             pending('Test was marked pending when Amazon Linux 2 support was added')
             it { is_expected.not_to create_exec('create_admin_principal_puppet_auto_keytab') }
           }
+        end
+
+        context 'with default parameters' do
+          let(:realm_resource_name) { %(/var/kerberos/krb5kdc/kdc.conf.simp.d/#{title}__realm) }
+
+          it_behaves_like 'common realm config'
+
+          it 'creates SHA-2 keys first, then SHA-1 keys' do
+            is_expected.to create_file(realm_resource_name).with_content(
+              %r{^    supported_enctypes = aes256-cts-hmac-sha384-192:normal,aes128-cts-hmac-sha256-128:normal,aes256-cts-hmac-sha1-96:normal,aes128-cts-hmac-sha1-96:normal$},
+            )
+          end
+
+          it { is_expected.to contain_class('krb5::kdc::include_config_dir') }
+          it { is_expected.to create_file_line('kdc.conf includedir') }
+        end
+
+        context 'with ensure => absent' do
+          let(:params) { { ensure: 'absent' } }
+
+          it { is_expected.to create_file(%(/var/kerberos/krb5kdc/kdc.conf.simp.d/#{title}__realm)).with_ensure('absent') }
+        end
+
+        context 'with default_principal_flags' do
+          let(:params) { { default_principal_flags: ['preauth', '-forwardable', '+renewable'] } }
+
+          it { is_expected.to compile.with_all_deps }
+          it { is_expected.to create_file(%(/var/kerberos/krb5kdc/kdc.conf.simp.d/#{title}__realm)).with_content(%r{default_principal_flags = \+preauth,-forwardable,\+renewable}) }
+        end
+
+        context 'with an invalid default_principal_flags entry' do
+          let(:params) { { default_principal_flags: ['bogus'] } }
+
+          it { is_expected.to compile.and_raise_error(%r{'bogus' is not a valid default_principal_flags entry}) }
+        end
+
+        context 'with initialize = true' do
+          let(:params) { { initialize: true } }
+
+          it { is_expected.to compile.with_all_deps }
+          it { is_expected.to create_exec('add_admin_principal_puppet_auto').with_provider('shell') }
+          it { is_expected.to create_exec('create_admin_principal_puppet_auto_keytab').with_provider('shell') }
         end
 
         context 'with firewall = true and initialize = true' do

@@ -1,0 +1,3 @@
+---
+krb5::config::domain_realm_entries:
+  example.test: {}
